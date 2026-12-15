@@ -46,6 +46,7 @@ fitZoom();
 </script>
 <style>
 #b-focus[hidden],#b-unfocus{display:none}
+html.lt520 #b-focus:not([hidden])~#b-task,html.lt520 #b-focus:not([hidden])~#b-log{display:none}
 html.focus #top,html.focus .view.mode .panel>:not(.ctl:first-child):not(.tri){display:none!important}
 html.focus .view.mode{display:flex!important;flex-direction:column;align-items:stretch;justify-content:center;gap:16px;max-width:520px;margin:0 auto;min-height:calc(100vh / var(--z,1) - 24px)}
 html.focus .view.mode[hidden]{display:none!important}
@@ -58,6 +59,13 @@ html.focus .view.mode:not([hidden]){display:grid!important;grid-template-columns
 html.focus .view.mode .scene{display:none}
 }
 html.focus #b-unfocus{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;position:fixed;z-index:30;top:calc(10px + env(safe-area-inset-top));right:12px}
+</style>
+<style>
+#v-room{max-width:560px;margin:0 auto;padding:0 14px 40px}
+#v-room .inp{width:100%}
+#rm-code{font-size:34px;font-weight:800;letter-spacing:6px;text-align:center;margin:6px 0;user-select:all}
+#rm-list li.me{border:2px solid #86cf9b}
+#rm-msg{text-align:center;min-height:1.4em}
 </style>
 </head>
 <body>
@@ -217,6 +225,7 @@ main{max-width:1180px;margin:0 auto;padding:6px max(16px,env(safe-area-inset-rig
     <a class="tile" href="#realtime"><b class="chalk">Real-time study</b><span class="ico"><i data-ic="fire" data-s="64"></i></span><span class="st" id="m-rt"></span><i class="live" id="m-rtl" hidden></i></a>
    </div>
    <a class="logcard" href="#log"><span class="mini" id="m-mini"></span><span><h2 class="chalk">Study log</h2><p id="m-week"></p></span></a>
+   <a class="logcard tkcard" href="#room"><i data-ic="ui_share" data-s="52"></i><span><h2 class="chalk">Study room</h2><p id="m-room">Study with your friends</p></span></a>
    <a class="logcard tkcard" href="#tasks"><i data-ic="clipboard" data-s="52"></i><span><h2 class="chalk">Tasks</h2><p id="m-tk"></p></span></a>
   </div>
  </div>
@@ -484,6 +493,23 @@ details.man{margin-top:24px}
 details.man summary{cursor:pointer;font-size:20px;min-height:44px;display:flex;align-items:center}
 .sync{margin-top:26px;color:var(--mute);font-size:16px}
 </style>
+<section id="v-room" class="view" hidden>
+ <p class="chalk" id="rm-msg" role="status"></p>
+ <div id="rm-out">
+  <label class="field">Your name <input class="inp" id="rm-name" maxlength="20" placeholder="e.g. Abdo" autocomplete="off"></label>
+  <div class="ctl" style="margin-top:16px"><button class="btn red big" id="rm-create" type="button">Create a room</button></div>
+  <label class="field">Or join with a code <input class="inp" id="rm-join-code" maxlength="6" placeholder="ABC234" autocomplete="off" autocapitalize="characters"></label>
+  <div class="ctl" style="margin-top:12px"><button class="btn blue" id="rm-join" type="button">Join room</button></div>
+ </div>
+ <div id="rm-in" hidden>
+  <p class="chalk" style="text-align:center">Room code</p>
+  <div class="chalk" id="rm-code"></div>
+  <div class="ctl"><button class="btn green" id="rm-copy" type="button">Copy invite link</button><button class="btn ghost" id="rm-leave" type="button">Leave room</button></div>
+  <h2 class="chalk">Today</h2>
+  <ul class="sess" id="rm-list"></ul>
+ </div>
+</section>
+
 <section id="v-log" class="view" hidden>
  <div class="stats" id="lg-stats"></div>
  <div class="week" id="lg-week" aria-label="Hours studied in the last 7 days"></div>
@@ -669,9 +695,15 @@ $('#b-noise').addEventListener('click',async()=>{
 const META={plain:{w:538,h:1146,hx:8,hy:8,d:6},cozy:{w:960,h:928,hx:286,hy:8,d:6},desk:{w:1176,h:856,hx:386,hy:9,d:6},fire:{w:1043,h:926,hx:323,hy:146,d:6}};
 const PER={plain:4200,desk:3900,fire:2700,cozy:5200};
 const IMG={};
+/* ---------- own pictures (kept on this device) ---------- */
+const PK='azizroom:pics',POSES=[['plain','Ready'],['desk','Studying'],['cozy','Break'],['fire','On fire']];
+let PICS=lsGet(PK)||{};
+const picFor=k=>(PICS.img||{})[k]||(PICS.img||{}).plain;
 function loadKey(k){
  if(IMG[k])return IMG[k].p;
- const o={};o.p=Promise.all(['base','head','blink'].map(n=>new Promise((res,rej)=>{const im=new Image();im.decoding='async';im.onload=()=>res(o[n]=im);im.onerror=rej;im.src=asset(`${k}_${n}.webp`)}))).then(()=>o);
+ const o={};
+ const own=picFor(k);
+ if(own){o.p=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{o.own=im;res(o)};im.onerror=rej;im.src=own});IMG[k]=o;return o.p}o.p=Promise.all(['base','head','blink'].map(n=>new Promise((res,rej)=>{const im=new Image();im.decoding='async';im.onload=()=>res(o[n]=im);im.onerror=rej;im.src=asset(`${k}_${n}.webp`)}))).then(()=>o);
  IMG[k]=o;return o.p;
 }
 const sprites=new Set();
@@ -685,10 +717,29 @@ class Sprite{
   const e=t-this.bs,bl=e<130||(this.dbl&&e>240&&e<360);
   if(off!==this.off||bl!==this.bl)this.draw(off,bl);
  }
- draw(off,bl){const I=IMG[this.k],m=META[this.k],c=this.c;c.clearRect(0,0,m.w,m.h);c.drawImage(I.base,0,0);c.drawImage(I.head,m.hx,m.hy+off);if(bl)c.drawImage(I.blink,m.hx,m.hy+off);this.off=off;this.bl=bl}
+ draw(off,bl){const I=IMG[this.k],m=META[this.k],c=this.c;c.clearRect(0,0,m.w,m.h);
+  if(I.own){const head=this.cv.id==='cv-head',bh=head?600:m.h,im=I.own,r=Math.min(m.w/im.width,(bh-m.d)/im.height),w=im.width*r,h=im.height*r;c.drawImage(im,(m.w-w)/2,(head?(bh-m.d-h)/2:bh-m.d-h)+off,w,h);this.off=off;this.bl=bl;return}c.drawImage(I.base,0,0);c.drawImage(I.head,m.hx,m.hy+off);if(bl)c.drawImage(I.blink,m.hx,m.hy+off);this.off=off;this.bl=bl}
 }
 function frame(t){if(!document.hidden)for(const s of sprites)if(s.cv.offsetParent!==null)s.tick(t);requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
+
+function reloadSprites(){for(const k in IMG)delete IMG[k];for(const sp of sprites){const k=sp.want;sp.want=null;sp.k=null;if(k)sp.set(k)}}
+function readImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej()};im.src=u})}
+function shrink(im){
+ let max=600,url='';
+ do{const r=Math.min(1,max/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(im.width*r));cv.height=Math.max(1,Math.round(im.height*r));cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);url=cv.toDataURL('image/webp',.85);if(!url.startsWith('data:image/webp'))url=cv.toDataURL('image/png');max=Math.round(max*.8)}while(url.length>350000&&max>150);
+ return url;
+}
+function thumb(im){const cv=document.createElement('canvas'),n=Math.min(im.width,im.height);cv.width=cv.height=80;const c=cv.getContext('2d');c.fillStyle='#efe3cc';c.fillRect(0,0,80,80);c.drawImage(im,(im.width-n)/2,0,n,n,0,0,80,80);return cv.toDataURL('image/jpeg',.7)}
+async function savePics(next){
+ // the small copy friends see comes from the first picture there is
+ const first=POSES.map(x=>next.img[x[0]]).find(Boolean);
+ next.thumb='';
+ if(first){const im=new Image();im.src=first;await im.decode();next.thumb=thumb(im)}
+ try{localStorage.setItem(PK,JSON.stringify(next))}catch(e){toast('Not enough storage for this picture');return false}
+ PICS=next;reloadSprites();return true;
+}
+const picRows=()=>POSES.map(([k,l])=>{const u=(PICS.img||{})[k];return `<div class="setrow"><span class="chalk">${l}</span><span class="ctl">${u?`<img src="${esc(u)}" alt="" style="width:44px;height:44px;object-fit:contain">`:''}<label class="btn ghost" style="min-height:44px;font-size:15px">Choose<input type="file" accept="image/*" data-pic="${k}" hidden></label>${u?`<button class="btn ghost" type="button" data-unpic="${k}" aria-label="Remove ${l} picture" style="min-height:44px">${pix('ui_x',13)}</button>`:''}</span></div>`}).join('');
 
 /* ---------- chalk scene backgrounds (doctor theme) ---------- */
 const ecgPath='<path class="ch o5" d="M0 64H112l6-1 5-12 7 26 6-34 6 22 4-2H262l5-9 6 15 5-7H400"/>';
@@ -968,13 +1019,16 @@ function openSettings(){
  <div class="setrow"><span class="chalk">Chime when a timer ends</span><button class="toggle" role="switch" id="set-ch" aria-checked="${!!s.chime}" aria-label="Chime"></button></div>
  <div class="setrow"><span class="chalk">Start the next phase by itself</span><button class="toggle" role="switch" id="set-au" aria-checked="${!!s.auto}" aria-label="Auto-start"></button></div>
  <div class="setrow"><span class="chalk">Backup</span><span class="ctl"><button class="btn ghost" id="set-exp" type="button" style="min-height:44px;font-size:15px">${pix('ui_save',14)}Save</button><button class="btn ghost" id="set-imp" type="button" style="min-height:44px;font-size:15px">${pix('ui_reset',14)}Restore</button><input type="file" id="set-file" accept=".json,application/json" hidden></span></div>
+ <h3 class="chalk" style="font-size:20px">My pictures</h3><div id="set-pics">${picRows()}</div>
+ <p class="note">One picture is enough: it is used everywhere unless you add others. A PNG with a clear background looks best.</p>
  <p class="note">On a laptop: + and − change the size, 0 fits the screen, F is full screen, Space starts or pauses the timer.</p>
- <p class="note">Aziz sits at the desk while you study, catches fire once today’s study passes the hours above, and reads in bed during breaks. Your data is saved in this browser only.</p></div>`;
+ <p class="note">Aziz sits at the desk while you study, catches fire once today’s study passes the hours above, and reads in bed during breaks. Your log and tasks are saved in this browser. In a study room, friends see your name, status, today’s total and a small copy of your picture.</p></div>`;
  o.hidden=false;const last=document.activeElement;
  const close=()=>{o.hidden=true;o.innerHTML='';o.onclick=null;document.removeEventListener('keydown',kd);if(last&&last.focus)last.focus()};
  const kd=e=>{if(e.key==='Escape')close()};document.addEventListener('keydown',kd);
  o.onclick=e=>{
   if(e.target===o||e.target.closest('#set-x')){close();return}
+  const un=e.target.closest('[data-unpic]');if(un){const img={...(PICS.img||{})};delete img[un.dataset.unpic];savePics({img}).then(()=>{$('#set-pics').innerHTML=picRows()})}
   const st=e.target.closest('[data-st]');if(st){const v=Math.min(8,Math.max(.5,S.settings.fireH+.5*+st.dataset.d));setS({fireH:v});$('output',st.parentNode).textContent=v+'h'}
   if(e.target.closest('#set-ch')){setS({chime:!S.settings.chime});$('#set-ch').setAttribute('aria-checked',S.settings.chime)}
   if(e.target.closest('#set-au')){setS({auto:!S.settings.auto});$('#set-au').setAttribute('aria-checked',S.settings.auto)}
@@ -985,6 +1039,7 @@ function openSettings(){
   if(e.target.closest('#set-exp'))backup();
   if(e.target.closest('#set-imp'))$('#set-file').click();
  };
+ $('#set-pics').addEventListener('change',async e=>{const k=e.target.dataset.pic,file=e.target.files&&e.target.files[0];if(!k||!file)return;try{const url=shrink(await readImg(file));if(await savePics({img:{...(PICS.img||{}),[k]:url}})){const box=$('#set-pics');if(box)box.innerHTML=picRows()}}catch(err){toast('Could not read that picture')}});
  const f=$('#set-file');if(f)f.addEventListener('change',()=>{const file=f.files&&f.files[0];if(!file)return;close();restore(file)});
  let vt=0;$('#set-vol').addEventListener('input',e=>{S.settings.vol=+e.target.value;Noise.setVol();clearTimeout(vt);vt=setTimeout(()=>setS({vol:+e.target.value}),400)});
  $('#set-x').focus();
@@ -1044,8 +1099,93 @@ $('#b-focus').addEventListener('click',()=>setFocus(true));
 $('#b-unfocus').addEventListener('click',()=>setFocus(false));
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#ovl').hidden)setFocus(false)});
 
+/* ---------- study room (Firebase) ---------- */
+const FB_CONFIG={apiKey:"AIzaSyBilRDRg9H_xVxfj3xDGV5oIxiLb3RzMys",authDomain:"study-timer-dd99c.firebaseapp.com",databaseURL:"https://study-timer-dd99c-default-rtdb.europe-west1.firebasedatabase.app",projectId:"study-timer-dd99c",appId:"1:371256705615:web:2e369002c591c69422603a"};
+const FB='https://www.gstatic.com/firebasejs/13.5.1/';
+const RK='azizroom:room',ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const Room={code:'',name:'',uid:'',db:null,f:null,off:null,skew:0,members:null,sig:'',msg:''};
+const srvNow=()=>now()+Room.skew;
+const rmRef=(extra='')=>Room.f.ref(Room.db,'rooms/'+Room.code+'/members'+extra);
+let fbLoading=null;
+function fbLoad(){
+ return fbLoading||(fbLoading=(async()=>{
+  const [a,au,d]=await Promise.all([import(FB+'firebase-app.js'),import(FB+'firebase-auth.js'),import(FB+'firebase-database.js')]);
+  const app=a.initializeApp(FB_CONFIG),auth=au.getAuth(app);
+  await auth.authStateReady();
+  if(!auth.currentUser)await au.signInAnonymously(auth);
+  Room.uid=auth.currentUser.uid;Room.db=d.getDatabase(app);Room.f=d;
+  d.onValue(d.ref(Room.db,'.info/serverTimeOffset'),sn=>{Room.skew=sn.val()||0;Room.sig=''});
+ })().catch(e=>{fbLoading=null;throw e}));
+}
+const rmErr=e=>{const c=String(e&&(e.code||e.message)||'');return /permission/i.test(c)?'Firebase refused: check the database rules.':/operation-not-allowed|admin-restricted/i.test(c)?'Turn on Anonymous sign-in in Firebase.':'Can’t connect. Check your internet and try again.'};
+// what friends see: total at time "at", still growing until "until" while studying
+function myState(){
+ const T=S.timers,n=now();let st='idle',until=0;
+ const b=S.settings.plan[T.iv.i];
+ if(T.rt.run){st='study';until=T.rt.t0+LONG}
+ else if(T.pomo.run){st=T.pomo.ph==='f'?'study':'break';until=T.pomo.end}
+ else if(T.iv.run){st=b&&b.t==='s'?'study':'break';until=T.iv.end}
+ const saved=dayList(dayKey(n)).reduce((a,x)=>a+x.dur,0);
+ return {st,until,saved};
+}
+function rmPublish(){
+ if(!Room.off)return;
+ const m=myState(),day=dayKey(now());
+ const live=liveFocus();
+ const sig=[Room.name,day,m.st,m.until,m.saved,m.st==='study'?'':Math.round(live/1000),PICS.thumb||''].join('|');
+ if(sig===Room.sig)return;Room.sig=sig;
+ Room.f.set(rmRef('/'+Room.uid),{name:Room.name,day,ms:Math.min(DAY,Math.round(todayMs())),st:m.st,at:Math.round(srvNow()),until:m.until?Math.round(m.until+Room.skew):0,...(PICS.thumb?{pic:PICS.thumb}:{})})
+  .catch(e=>{Room.sig='';Room.msg=rmErr(e);rRoom()});
+}
+const memMs=x=>x.day!==dayKey(now())?0:x.ms+(x.st==='study'?Math.max(0,Math.min(srvNow(),x.until)-x.at):0);
+const memSt=x=>x.st!=='idle'&&srvNow()<x.until?x.st:'idle';
+async function rmEnter(code,name){
+ Room.msg='Connecting…';rRoom();
+ try{
+  await fbLoad();
+  rmStop();Room.code=code;Room.name=name;
+  // writing our own entry is what makes us a member (and allows reading the room)
+  await Room.f.set(rmRef('/'+Room.uid),{name,day:dayKey(now()),ms:Math.min(DAY,Math.round(todayMs())),st:'idle',at:Math.round(srvNow()),until:0,...(PICS.thumb?{pic:PICS.thumb}:{})});
+  lsSet(RK,{code,name});
+  let first=true;
+  Room.off=Room.f.onValue(rmRef(),sn=>{
+   const next=sn.val()||{};
+   if(!first)for(const [id,x] of Object.entries(next)){const was=Room.members[id];if(id!==Room.uid&&memSt(x)==='study'&&(!was||was.st!=='study'))toast(x.name+' started studying')}
+   first=false;Room.members=next;rRoom();
+  },e=>{Room.msg=rmErr(e);rRoom()});
+  Room.sig='';Room.msg='';rmPublish();rRoom();
+ }catch(e){rmStop();Room.code='';Room.msg=rmErr(e);rRoom()}
+}
+function rmStop(){if(Room.off){Room.off();Room.off=null}Room.members=null;Room.sig=''}
+function rRoom(){
+ const inside=!!Room.off;
+ $('#m-room').textContent=inside&&Room.members?`${Object.values(Room.members).filter(x=>memSt(x)==='study').length} studying now · ${Room.code}`:'Study with your friends';
+ if(view!=='room')return;
+ $('#rm-msg').textContent=Room.msg;$('#rm-in').hidden=!inside;$('#rm-out').hidden=inside;
+ if(!inside){const n=$('#rm-name'),c=$('#rm-join-code'),saved=lsGet(RK)||{};if(!n.value)n.value=Room.name||saved.name||'';if(!c.value)c.value=(new URLSearchParams(location.search).get('room')||saved.code||'').toUpperCase();return}
+ $('#rm-code').textContent=Room.code;
+ const L=Object.entries(Room.members||{}).sort((a,b)=>memMs(b[1])-memMs(a[1]));
+ $('#rm-list').innerHTML=L.map(([id,x],i)=>{const st=memSt(x);const face=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(x.pic)?`<img src="${x.pic}" alt="" style="width:40px;height:40px;border-radius:50%">`:'';return `<li class="${id===Room.uid?'me':''}">${face}${pix(st==='study'?'fire':st==='break'?'tomato':'heart',26)}<span class="t"><b>${i+1}. ${esc(x.name)}${id===Room.uid?' (you)':''}</b><span>${st==='study'?'Studying now':st==='break'?'On a break':'Not studying'}</span></span><span class="cdm">${esc(dur(memMs(x)))}</span></li>`}).join('');
+}
+function rmStart(code){
+ const name=$('#rm-name').value.trim();
+ if(!name){Room.msg='Write your name first';rRoom();return}
+ if(!new RegExp('^['+ABC+']{6}$').test(code)){Room.msg='The code is 6 letters or numbers';rRoom();return}
+ rmEnter(code,name);
+}
+$('#rm-create').addEventListener('click',()=>rmStart([...crypto.getRandomValues(new Uint8Array(6))].map(v=>ABC[v%32]).join('')));
+$('#rm-join').addEventListener('click',()=>rmStart($('#rm-join-code').value.trim().toUpperCase()));
+$('#rm-copy').addEventListener('click',async()=>{const u=location.origin+location.pathname+'?room='+Room.code+'#room';try{await navigator.clipboard.writeText(u);toast('Invite link copied')}catch(e){await ask('Invite link',u,[{l:'Done',v:1,c:'red'}])}});
+$('#rm-leave').addEventListener('click',async()=>{
+ if(await ask('Leave this room?','Your name will be removed from it.',[{l:'Stay',v:0},{l:'Leave',v:1,c:'red'}])!==1)return;
+ const ref=rmRef('/'+Room.uid);rmStop();Room.code='';lsSet(RK,{name:Room.name});$('#rm-join-code').value='';history.replaceState(null,'',location.pathname+location.hash);rRoom();
+ try{await Room.f.remove(ref)}catch(e){Room.msg=rmErr(e);rRoom()}
+});
+let rmSec=0;
+function rmTick(){const s=Math.floor(now()/1000);if(s===rmSec||!Room.off)return;rmSec=s;rmPublish();rRoom()}
+
 /* ---------- views + router ---------- */
-const VIEWS={'':['start'],menu:['menu','Menu','heart'],event:['event','Countdown','calendar'],intervals:['intervals','Intervals','stopwatch'],pomodoro:['pomodoro','Pomodoro','tomato'],realtime:['realtime','Real-time','fire'],tasks:['tasks','Tasks','clipboard'],log:['log','Study log','heart']};
+const VIEWS={'':['start'],menu:['menu','Menu','heart'],event:['event','Countdown','calendar'],intervals:['intervals','Intervals','stopwatch'],pomodoro:['pomodoro','Pomodoro','tomato'],realtime:['realtime','Real-time','fire'],tasks:['tasks','Tasks','clipboard'],room:['room','Study room','ui_share'],log:['log','Study log','heart']};
 let view='start';
 function route(){
  const h=location.hash.replace('#','');const v=VIEWS[h]||VIEWS[''];view=v[0];
@@ -1068,6 +1208,7 @@ function render(){
  if(view==='event')rEV(true);
  if(view==='log')rLog();
  if(view==='tasks')rTasks(true);
+ rRoom();
 }
 function running(){const T=S.timers;const a=[];if(T.rt.run)a.push(['realtime','Real-time '+hms(rtLive())]);if(T.pomo.run)a.push(['pomodoro',(T.pomo.ph==='f'?'Focus ':'Break ')+mss(T.pomo.end-now())]);if(T.iv.run)a.push(['intervals',(S.settings.plan[T.iv.i]?.t==='s'?'Study ':'Break ')+mss(T.iv.end-now())]);return a}
 function rStart(){
@@ -1164,7 +1305,7 @@ function rLog(){
 /* ---------- clock ---------- */
 let lastSec=-1;
 function tick(){
- poTick();ivTick();rtCheck();
+ poTick();ivTick();rtCheck();rmTick();
  const s=Math.floor(now()/1000);if(s===lastSec)return;lastSec=s;
  if(view==='start')rStart();else if(view==='menu')rMenu();else if(view==='realtime')rRT(false);else if(view==='pomodoro')rPO(false);else if(view==='intervals')rIV(false);else if(view==='event')rEV(false);
  const r=running();document.title=r.length?r[0][1]+' — AZIZ':'AZIZ study';
@@ -1177,6 +1318,7 @@ async function wake(on){if(lockNo||lockBusy)return;try{if(on&&!lock&&!document.h
 
 route();
 zUI();
+{const r=lsGet(RK),q=new URLSearchParams(location.search).get('room');if(r&&r.code&&r.name&&(!q||q.toUpperCase()===r.code))rmEnter(r.code,r.name);else if(q&&!location.hash)location.hash='room'}
 {const ok=(()=>{try{localStorage.setItem('azizroom:t','1');const v=localStorage.getItem('azizroom:t')==='1';localStorage.removeItem('azizroom:t');return v}catch(e){return false}})();
  if(!ok){setTimeout(()=>toast('This viewer can’t save — open AZIZ in a browser to keep your data'),1200)}}
 }
