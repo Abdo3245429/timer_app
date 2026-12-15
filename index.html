@@ -66,6 +66,9 @@ html.focus #b-unfocus{display:flex;align-items:center;justify-content:center;wid
 #rm-code{font-size:34px;font-weight:800;letter-spacing:6px;text-align:center;margin:6px 0;user-select:all}
 #rm-list li.me{border:2px solid #86cf9b}
 #rm-msg{text-align:center;min-height:1.4em}
+#rm-av{display:flex;flex-wrap:wrap;gap:8px}
+#rm-av button{width:48px;height:48px;font-size:26px;border-radius:50%;border:2px solid transparent;background:#efe3cc;cursor:pointer}
+#rm-av button[aria-pressed="true"]{border-color:#86cf9b;box-shadow:0 0 0 3px #3f8a5f}
 </style>
 </head>
 <body>
@@ -505,6 +508,9 @@ details.man summary{cursor:pointer;font-size:20px;min-height:44px;display:flex;a
   <p class="chalk" style="text-align:center">Room code</p>
   <div class="chalk" id="rm-code"></div>
   <div class="ctl"><button class="btn green" id="rm-copy" type="button">Copy invite link</button><button class="btn ghost" id="rm-leave" type="button">Leave room</button></div>
+  <h2 class="chalk">Your icon</h2>
+  <div id="rm-av"></div>
+  <label class="btn ghost" style="margin-top:10px;min-height:44px;font-size:15px">Use my photo<input type="file" accept="image/*" id="rm-photo" hidden></label>
   <h2 class="chalk">Today</h2>
   <ul class="sess" id="rm-list"></ul>
  </div>
@@ -734,7 +740,7 @@ function thumb(im){const cv=document.createElement('canvas'),n=Math.min(im.width
 async function savePics(next){
  // the small copy friends see comes from the first picture there is
  const first=POSES.map(x=>next.img[x[0]]).find(Boolean);
- next.thumb='';
+ next.thumb='';next.avatar=PICS.avatar||'';
  if(first){const im=new Image();im.src=first;await im.decode();next.thumb=thumb(im)}
  try{localStorage.setItem(PK,JSON.stringify(next))}catch(e){toast('Not enough storage for this picture');return false}
  PICS=next;reloadSprites();return true;
@@ -1132,9 +1138,9 @@ function rmPublish(){
  if(!Room.off)return;
  const m=myState(),day=dayKey(now());
  const live=liveFocus();
- const sig=[Room.name,day,m.st,m.until,m.saved,m.st==='study'?'':Math.round(live/1000),PICS.thumb||''].join('|');
+ const sig=[Room.name,day,m.st,m.until,m.saved,m.st==='study'?'':Math.round(live/1000),myPic()].join('|');
  if(sig===Room.sig)return;Room.sig=sig;
- Room.f.set(rmRef('/'+Room.uid),{name:Room.name,day,ms:Math.min(DAY,Math.round(todayMs())),st:m.st,at:Math.round(srvNow()),until:m.until?Math.round(m.until+Room.skew):0,...(PICS.thumb?{pic:PICS.thumb}:{})})
+ Room.f.set(rmRef('/'+Room.uid),{name:Room.name,day,ms:Math.min(DAY,Math.round(todayMs())),st:m.st,at:Math.round(srvNow()),until:m.until?Math.round(m.until+Room.skew):0,...(myPic()?{pic:myPic()}:{})})
   .catch(e=>{Room.sig='';Room.msg=rmErr(e);rRoom()});
 }
 const memMs=x=>x.day!==dayKey(now())?0:x.ms+(x.st==='study'?Math.max(0,Math.min(srvNow(),x.until)-x.at):0);
@@ -1145,7 +1151,7 @@ async function rmEnter(code,name){
   await fbLoad();
   rmStop();Room.code=code;Room.name=name;
   // writing our own entry is what makes us a member (and allows reading the room)
-  await Room.f.set(rmRef('/'+Room.uid),{name,day:dayKey(now()),ms:Math.min(DAY,Math.round(todayMs())),st:'idle',at:Math.round(srvNow()),until:0,...(PICS.thumb?{pic:PICS.thumb}:{})});
+  await Room.f.set(rmRef('/'+Room.uid),{name,day:dayKey(now()),ms:Math.min(DAY,Math.round(todayMs())),st:'idle',at:Math.round(srvNow()),until:0,...(myPic()?{pic:myPic()}:{})});
   lsSet(RK,{code,name});
   let first=true;
   Room.off=Room.f.onValue(rmRef(),sn=>{
@@ -1165,7 +1171,7 @@ function rRoom(){
  if(!inside){const n=$('#rm-name'),c=$('#rm-join-code'),saved=lsGet(RK)||{};if(!n.value)n.value=Room.name||saved.name||'';if(!c.value)c.value=(new URLSearchParams(location.search).get('room')||saved.code||'').toUpperCase();return}
  $('#rm-code').textContent=Room.code;
  const L=Object.entries(Room.members||{}).sort((a,b)=>memMs(b[1])-memMs(a[1]));
- $('#rm-list').innerHTML=L.map(([id,x],i)=>{const st=memSt(x);const face=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(x.pic)?`<img src="${x.pic}" alt="" style="width:40px;height:40px;border-radius:50%">`:'';return `<li class="${id===Room.uid?'me':''}">${face}${pix(st==='study'?'fire':st==='break'?'tomato':'heart',26)}<span class="t"><b>${i+1}. ${esc(x.name)}${id===Room.uid?' (you)':''}</b><span>${st==='study'?'Studying now':st==='break'?'On a break':'Not studying'}</span></span><span class="cdm">${esc(dur(memMs(x)))}</span></li>`}).join('');
+ $('#rm-list').innerHTML=L.map(([id,x],i)=>{const st=memSt(x);const face=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(x.pic)?`<img src="${x.pic}" alt="" style="width:40px;height:40px;border-radius:50%;flex:none">`:`<span aria-hidden="true" style="width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:#397da8;color:#fff;font-weight:800">${esc([...String(x.name)][0]||'?').toUpperCase()}</span>`;return `<li class="${id===Room.uid?'me':''}">${face}${pix(st==='study'?'fire':st==='break'?'tomato':'heart',26)}<span class="t"><b>${i+1}. ${esc(x.name)}${id===Room.uid?' (you)':''}</b><span>${st==='study'?'Studying now':st==='break'?'On a break':'Not studying'}</span></span><span class="cdm">${esc(dur(memMs(x)))}</span></li>`}).join('');
 }
 function rmStart(code){
  const name=$('#rm-name').value.trim();
@@ -1181,6 +1187,14 @@ $('#rm-leave').addEventListener('click',async()=>{
  const ref=rmRef('/'+Room.uid);rmStop();Room.code='';lsSet(RK,{name:Room.name});$('#rm-join-code').value='';history.replaceState(null,'',location.pathname+location.hash);rRoom();
  try{await Room.f.remove(ref)}catch(e){Room.msg=rmErr(e);rRoom()}
 });
+const ICONS=['🦁','🐼','🦊','🐸','🐱','🐧','🦉','🐺','🧠','🩺','⚡','🔥'];
+const myPic=()=>PICS.avatar||PICS.thumb||'';
+function iconPic(ch){const cv=document.createElement('canvas');cv.width=cv.height=80;const c=cv.getContext('2d');c.fillStyle='#efe3cc';c.fillRect(0,0,80,80);c.font='52px system-ui,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(ch,40,45);return cv.toDataURL('image/jpeg',.8)}
+function setAvatar(avatar,icon){PICS={...PICS,avatar,icon};lsSet(PK,PICS);Room.sig='';rmPublish();rIcons();rRoom()}
+function rIcons(){$('#rm-av').innerHTML=ICONS.map(ch=>`<button type="button" data-ic-pick="${ch}" aria-pressed="${PICS.icon===ch}" aria-label="Icon ${ch}">${ch}</button>`).join('')}
+rIcons();
+$('#rm-av').addEventListener('click',e=>{const b=e.target.closest('[data-ic-pick]');if(b)setAvatar(iconPic(b.dataset.icPick),b.dataset.icPick)});
+$('#rm-photo').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{setAvatar(thumb(await readImg(f)),'')}catch(err){toast('Could not read that picture')}e.target.value=''});
 let rmSec=0;
 function rmTick(){const s=Math.floor(now()/1000);if(s===rmSec||!Room.off)return;rmSec=s;rmPublish();rRoom()}
 
